@@ -4,7 +4,7 @@ const SCAN_MS = 6000;       // give up looking after this long
 const cam = $('#cam'), cv = $('#overlay'), ctx = cv.getContext('2d');
 const tiny = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
 
-let facing = 'environment', stream = null, people = [], lines = {}, scanning = false;
+let facing = 'environment', stream = null, people = [], lines = {}, scanning = false, flipping = false;
 const lastLine = {};
 
 // People are built in: presets.json holds face descriptors (numbers, no photos).
@@ -30,12 +30,20 @@ const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, 
 const FIXED = { 'Scanning.': 'scanning', 'Target identified.': 'target-identified',
                 'Drone strike inbound.': 'drone-strike-inbound', 'Target unknown.': 'target-unknown' };
 const clipUrl = t => `voice/${FIXED[t] ?? 'name-' + slug(t)}.mp3`;
-const clipOk = {};
-const hasClip = url => (clipOk[url] ??= fetch(url).then(r => r.ok, () => false));
+const blobs = {};   // clip url -> blob url, preloaded so playback starts instantly inside the tap
 
-// iOS only allows audio after a tap, so Start plays silence.
+// A real (non-empty) silent wav. iOS only unlocks an audio element if a play() inside a tap succeeds.
+function silentWav() {
+  const n = 2400, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+  const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 24000, true); v.setUint32(28, 48000, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+}
+
 function unlockAudio() {
-  player.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+  player.src = silentWav();
   player.play().catch(() => {});
   if ('speechSynthesis' in window) {
     const u = new SpeechSynthesisUtterance(' ');
@@ -44,18 +52,31 @@ function unlockAudio() {
   }
 }
 
+async function preload() {
+  const urls = new Set(Object.values(FIXED).map(n => `voice/${n}.mp3`));
+  for (const p of people) {
+    urls.add(clipUrl(p.name));
+    for (const l of lines[p.kind] || []) urls.add(clipUrl(l.replaceAll('{name}', p.name)));
+  }
+  await Promise.all([...urls].map(async u => {
+    try { const r = await fetch(u); if (r.ok) blobs[u] = URL.createObjectURL(await r.blob()); } catch {}
+  }));
+}
+
 const playUrl = url => new Promise(res => {
-  player.onended = player.onerror = () => res();
+  const done = () => { clearTimeout(t); res(); };
+  const t = setTimeout(done, 15000);   // never hang the scan if iOS drops the audio
+  player.onended = player.onerror = done;
   player.src = url;
-  player.play().catch(() => res());
+  player.play().catch(done);
 });
 
-// Resolves when the whole sentence has been spoken.
+// Resolves when the whole sentence has been spoken. The first play() runs synchronously inside the tap.
 async function speak(...parts) {
   $('#caption').textContent = parts.join(' ');
   const urls = parts.map(clipUrl);
-  if ((await Promise.all(urls.map(hasClip))).every(Boolean)) {
-    for (const u of urls) await playUrl(u);
+  if (urls.every(u => blobs[u])) {
+    for (const u of urls) await playUrl(blobs[u]);
     return;
   }
   if (!('speechSynthesis' in window)) return;
@@ -106,7 +127,7 @@ function pickLine(p) {
 async function startCamera() {
   stream?.getTracks().forEach(t => t.stop());
   stream = await navigator.mediaDevices.getUserMedia({
-    video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } },
+    video: { facingMode: { ideal: facing }, width: { ideal: 960 }, height: { ideal: 720 } },
     audio: false,
   });
   cam.srcObject = stream;
@@ -125,7 +146,7 @@ $('#start').onclick = async () => {
       faceapi.nets.faceRecognitionNet.loadFromUri('models'),
       ready,
     ]);
-    await startCamera();
+    await Promise.all([startCamera(), preload()]);
   } catch (e) {
     $('#gateMsg').textContent = (e.name === 'NotAllowedError' ? 'Camera blocked. Allow it in settings.' : 'Failed: ' + e.message);
     $('#start').disabled = false;
@@ -135,9 +156,16 @@ $('#start').onclick = async () => {
 };
 
 $('#flip').onclick = async () => {
-  facing = facing === 'user' ? 'environment' : 'user';
+  if (flipping || scanning) return;
+  flipping = true;
   clearBoxes();
-  try { await startCamera(); } catch { $('#caption').textContent = 'Camera unavailable'; }
+  cam.style.opacity = .35;
+  $('#caption').textContent = 'Switching camera...';
+  facing = facing === 'user' ? 'environment' : 'user';
+  try { await startCamera(); $('#caption').textContent = ''; }
+  catch { $('#caption').textContent = 'Camera unavailable'; }
+  cam.style.opacity = '';
+  flipping = false;
 };
 
 // ---- scan ----
@@ -192,7 +220,7 @@ async function findTarget() {
 }
 
 $('#scan').onclick = async () => {
-  if (scanning || cam.readyState < 2) return;
+  if (scanning || flipping || cam.readyState < 2) return;
   scanning = true;
   $('#scan').disabled = true;
   $('#scan').classList.add('busy');
