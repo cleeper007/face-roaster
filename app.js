@@ -204,10 +204,10 @@ function draw(results) {
 }
 
 // Look at the camera until the same person shows up twice in a row, or time runs out.
-async function findTarget() {
+async function findTarget(alive = () => true) {
   const end = Date.now() + SCAN_MS;
   let sawFace = false, prev = null;
-  while (Date.now() < end) {
+  while (Date.now() < end && alive()) {
     const found = await faceapi.detectAllFaces(cam, tiny).withFaceLandmarks().withFaceDescriptors();
     const results = found.map(f => ({ box: f.detection.box, m: match(f.descriptor) }));
     draw(results);
@@ -248,52 +248,36 @@ async function scanOnce() {
 }
 
 // ---- surveillance: always on, announces each person as they come into view ----
-const REPEAT_MS = 10000;    // same person is not announced again for this long
-const UNKNOWN_AFTER = 2500; // unidentified face must stay in view this long before "Target unknown."
 let mode = 'scan', watching = false, wakeLock = null;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const announce = p => {
   const line = pickLine(p);
   return speak('Target identified.', p.name, ...(line ? [line] : []));
 };
 
+// Back-to-back scans: wait for a face, run a full scan on it, announce, then immediately scan again.
+// The same person gets scanned again and again; step to someone new and it scans them instead.
 async function watch() {
-  const streak = new Map(), spoke = new Map();
-  let talking = false, unknownSince = 0, lastScanSay = 0, lastUnknownSay = 0;
-  const say = (...parts) => { talking = true; speak(...parts).finally(() => (talking = false)); };
   while (watching) {
-    if (flipping || cam.readyState < 2) { await new Promise(r => setTimeout(r, 150)); continue; }
-    let results;
-    try {
-      const found = await faceapi.detectAllFaces(cam, tiny).withFaceLandmarks().withFaceDescriptors();
-      results = found.map(f => ({ box: f.detection.box, m: match(f.descriptor) }));
-    } catch (e) { console.error(e); await new Promise(r => setTimeout(r, 300)); continue; }
+    if (flipping || cam.readyState < 2) { await sleep(150); continue; }
+    let faces;
+    try { faces = await faceapi.detectAllFaces(cam, tiny); } catch (e) { console.error(e); await sleep(300); continue; }
     if (!watching) break;
-    draw(results);
-    const now = Date.now();
-    const seen = new Map();
-    for (const { m } of results) if (m.person && (!seen.has(m.person.id) || m.dist < seen.get(m.person.id).dist)) seen.set(m.person.id, m);
-    for (const id of [...streak.keys()]) if (!seen.has(id)) streak.set(id, 0);
-    for (const id of seen.keys()) streak.set(id, (streak.get(id) || 0) + 1);
+    if (!faces.length) { clearBoxes(); await sleep(100); continue; }
 
-    const unknown = results.some(r => !r.m.person);
-    if (!unknown) unknownSince = 0; else if (!unknownSince) unknownSince = now;
-
-    if (talking) continue;
-    const next = [...seen.values()].find(m => streak.get(m.person.id) >= 2 && now - (spoke.get(m.person.id) || 0) > REPEAT_MS);
-    if (next) {
-      spoke.set(next.person.id, now);
-      talking = true;
-      announce(next.person).finally(() => (talking = false));
-    } else if (unknown && !seen.size && now - unknownSince > UNKNOWN_AFTER && now - lastUnknownSay > REPEAT_MS) {
-      lastUnknownSay = now;
-      say('Target unknown.');
-    } else if (unknown && !seen.size && now - lastScanSay > REPEAT_MS && now - unknownSince < UNKNOWN_AFTER) {
-      lastScanSay = now;
-      say('Scanning.');
-    }
+    const talk = speak('Scanning.');
+    let r;
+    try { r = await findTarget(() => watching); } catch (e) { console.error(e); r = { person: null, sawFace: false }; }
+    await talk;
+    if (!watching) break;
+    if (r.person) await announce(r.person);
+    else if (r.sawFace) await speak('Target unknown.');
+    $('#caption').textContent = '';
+    await sleep(700);
   }
   clearBoxes();
+  $('#caption').textContent = '';
 }
 
 async function setWatching(on) {
