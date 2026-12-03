@@ -3,7 +3,7 @@
 html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:16px/1.4 -apple-system,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
 main{position:fixed;inset:0;bottom:calc(56px + env(safe-area-inset-bottom))}
 .panel{display:none;position:absolute;inset:0}
-body[data-tab=scan] #scan,body[data-tab=enroll] #enroll,body[data-tab=roasts] #roasts{display:block}
+body[data-tab=scan] #scan,body[data-tab=roasts] #roasts{display:block}
 .scroll{overflow-y:auto;padding:calc(12px + env(safe-area-inset-top)) 16px 24px}
 h1,h2,h3{margin:.4em 0}
 .note{color:var(--mut);font-size:14px;margin:.3em 0 .8em}

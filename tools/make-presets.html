@@ -1,0 +1,33 @@
+<!doctype html><meta charset="utf-8"><title>make-presets</title>
+<!-- Dev tool. Put photos in faces/<name>/ (gitignored), open this page via a local server,
+     and it prints presets.json (face descriptors only, no photos). -->
+<pre id="out">working...</pre>
+<script src="../vendor/face-api.js"></script>
+<script>
+(async () => {
+  const out = document.getElementById('out'), log = [];
+  const links = async url => [...new DOMParser().parseFromString(await (await fetch(url)).text(), 'text/html').querySelectorAll('a')]
+    .map(a => a.getAttribute('href')).filter(h => h && !h.startsWith('.') && !h.startsWith('/') && !h.startsWith('?'));
+  await Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri('../models'), faceapi.nets.faceLandmark68Net.loadFromUri('../models'), faceapi.nets.faceRecognitionNet.loadFromUri('../models')]);
+  const KINDS = { carson: 'me' };
+  const people = [];
+  for (const dir of await links('../faces/')) {
+    const name = decodeURIComponent(dir.replace(/\/$/, ''));
+    const descs = [], files = [];
+    for (const f of await links(`../faces/${dir}`)) {
+      if (!/\.(png|jpe?g|webp|heic)$/i.test(f)) continue;
+      const img = await faceapi.fetchImage(`../faces/${dir}${f}`);
+      const r = await faceapi.detectSingleFace(img, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.3 })).withFaceLandmarks().withFaceDescriptor();
+      log.push(`${name}/${f}: ${r ? 'ok score ' + r.detection.score.toFixed(2) : 'NO FACE'}`);
+      if (r) { descs.push(Array.from(r.descriptor).map(x => +x.toFixed(4))); files.push(f); }
+    }
+    // consistency check: every photo should be close to the others
+    let worst = 0;
+    descs.forEach((a, i) => descs.forEach((b, j) => { if (i < j) worst = Math.max(worst, faceapi.euclideanDistance(a, b)); }));
+    log.push(`${name}: ${descs.length} descriptors, max pairwise distance ${worst.toFixed(3)}`);
+    people.push({ id: name.toLowerCase(), name: name[0].toUpperCase() + name.slice(1), kind: KINDS[name.toLowerCase()] || 'friend', descriptors: descs });
+  }
+  window.PRESETS = people; window.LOG = log;
+  out.textContent = log.join('\n');
+})().catch(e => { document.getElementById('out').textContent = 'ERROR ' + e; });
+</script>

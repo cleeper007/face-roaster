@@ -14,7 +14,7 @@ const saveCfg = () => localStorage.setItem('fr-settings', JSON.stringify(cfg));
 // ---- state ----
 const S = { people: [], custom: {}, defaults: {}, pending: [], tab: 'scan', stream: null,
             ready: false, streak: {}, spoke: {}, lastLine: {} };
-const cam = $('#cam'), cam2 = $('#cam2'), cv = $('#overlay'), ctx = cv.getContext('2d');
+const cam = $('#cam'), cv = $('#overlay'), ctx = cv.getContext('2d');
 const tiny = size => new faceapi.TinyFaceDetectorOptions({ inputSize: size, scoreThreshold: 0.5 });
 
 function toast(msg) {
@@ -30,17 +30,18 @@ const status = msg => ($('#status').textContent = msg);
 async function init() {
   S.defaults = await (await fetch('roasts.json')).json();
   S.custom = (await db.kvGet('roasts')) || {};
-  await refreshPeople();
+  await loadPresets();
   $('#th').value = cfg.threshold; $('#thOut').textContent = cfg.threshold.toFixed(2);
   $('#strangers').checked = cfg.strangers;
   if (localStorage.getItem('fr-ack')) $('#firstRun').hidden = true;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
-async function refreshPeople() {
-  S.people = await db.getPeople();
-  S.people.sort((a, b) => a.name.localeCompare(b.name));
-  renderPeople(); renderWho();
+// People are built in: presets.json holds face descriptors (numbers, no photos).
+// Make it with tools/make-presets.html from photos in faces/<name>/.
+async function loadPresets() {
+  S.people = await (await fetch('presets.json')).json();
+  renderWho();
 }
 
 // iOS only allows speech after a tap, so Start fires a silent utterance.
@@ -69,14 +70,14 @@ async function startCamera() {
       video: { facingMode: { ideal: cfg.facing }, width: { ideal: 1280 }, height: { ideal: 720 } },
       audio: false,
     });
-    for (const v of [cam, cam2]) {
+    for (const v of [cam]) {
       v.srcObject = S.stream;
       v.classList.toggle('mirror', cfg.facing === 'user');
       v.play().catch(() => {});
     }
     status('Camera on. Point it at someone.');
   } catch (e) {
-    status('Camera unavailable (' + e.name + '). You can still enroll by upload.');
+    status('Camera unavailable (' + e.name + ').');
   }
 }
 
@@ -215,7 +216,7 @@ function pickLine(p) {
 }
 
 // ---- voice ----
-// Fixed phrases and enrolled names can be pre-recorded mp3s in /voice (see make-voice.sh).
+// Fixed phrases and preset names can be pre-recorded mp3s in /voice (see make-voice.sh).
 // If every part of a sentence has a clip, play the clips; otherwise use the phone's built-in voice.
 const player = new Audio();
 const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -260,76 +261,16 @@ $('#th').oninput = e => {
 };
 $('#strangers').onchange = e => { cfg.strangers = e.target.checked; saveCfg(); };
 
-// ---- enroll ----
-const kind = () => document.querySelector('input[name=kind]:checked').value;
-
-function renderPending() {
-  $('#pendCount').textContent = `${S.pending.length}/${MAX_PHOTOS} photos`;
-  $('#cap').disabled = S.pending.length >= MAX_PHOTOS;
-  $('#undo').disabled = !S.pending.length;
-  $('#saveP').disabled = S.pending.length < MIN_PHOTOS || !$('#name').value.trim();
-}
-$('#name').oninput = renderPending;
-
-async function addPhoto(src) {
-  if (S.pending.length >= MAX_PHOTOS) return toast(`Max ${MAX_PHOTOS} photos`);
-  const r = await faceapi.detectSingleFace(src, tiny(416)).withFaceLandmarks().withFaceDescriptor();
-  if (!r) return toast('No face found. Try again.');
-  S.pending.push(r.descriptor);
-  renderPending();
-}
-
-$('#cap').onclick = () => cam2.readyState >= 2 ? addPhoto(cam2) : toast('Camera not ready');
-$('#undo').onclick = () => { S.pending.pop(); renderPending(); };
-$('#file').onchange = async e => {
-  for (const f of e.target.files) {
-    if (S.pending.length >= MAX_PHOTOS) break;
-    await addPhoto(await faceapi.bufferToImage(f));
-  }
-  e.target.value = '';
-};
-
-$('#saveP').onclick = async () => {
-  const name = $('#name').value.trim();
-  let p = S.people.find(x => x.name.toLowerCase() === name.toLowerCase());
-  if (p) { p.kind = kind(); p.descriptors.push(...S.pending); }
-  else p = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, kind: kind(), descriptors: [...S.pending] };
-  await db.putPerson(p);
-  S.pending = []; $('#name').value = '';
-  await refreshPeople(); renderPending();
-  toast(`Saved ${p.name} (${p.descriptors.length} photos)`);
-};
-
-function renderPeople() {
-  const ul = $('#people');
-  ul.replaceChildren();
-  if (!S.people.length) ul.innerHTML = '<li class="note">Nobody enrolled yet.</li>';
-  for (const p of S.people) {
-    const li = document.createElement('li');
-    li.innerHTML = '<span class="nm"></span><button type="button">Delete</button>';
-    li.querySelector('.nm').innerHTML = '<b></b><small></small>';
-    li.querySelector('b').textContent = p.name;
-    li.querySelector('small').textContent = `${p.kind === 'me' ? 'Me' : 'Friend'} · ${p.descriptors.length} photos`;
-    li.querySelector('button').onclick = async () => {
-      if (!confirm(`Delete ${p.name} and their face data?`)) return;
-      await db.delPerson(p.id);
-      delete S.custom[p.id]; await db.kvSet('roasts', S.custom);
-      await refreshPeople();
-    };
-    ul.append(li);
-  }
-  renderPending();
-}
-
+// ---- reset ----
 $('#erase').onclick = async () => {
-  if (!confirm('Erase ALL enrolled people, face data, custom roasts and settings? This cannot be undone.')) return;
+  if (!confirm('Reset custom roast lines and settings? This cannot be undone.')) return;
   await db.eraseAll();
   localStorage.clear();
   Object.assign(cfg, DEF);
-  S.people = []; S.custom = {}; S.pending = []; S.streak = {}; S.spoke = {};
+  S.custom = {}; S.streak = {}; S.spoke = {};
   $('#th').value = cfg.threshold; $('#thOut').textContent = '0.50'; $('#strangers').checked = cfg.strangers;
-  renderPeople(); renderWho();
-  toast('All data erased');
+  renderWho();
+  toast('Reset');
 };
 
 // ---- roasts editor ----

@@ -34,31 +34,6 @@
     </div>
   </section>
 
-  <!-- ENROLL -->
-  <section id="enroll" class="panel scroll">
-    <h2>Enroll</h2>
-    <p class="note">Only enroll people who agreed to it. Photos are never saved, only a numeric face fingerprint, and it stays on this device.</p>
-    <input id="name" placeholder="Name" autocomplete="off" maxlength="40">
-    <div class="row kind">
-      <label><input type="radio" name="kind" value="friend" checked> Friend</label>
-      <label><input type="radio" name="kind" value="me"> Me</label>
-    </div>
-    <div class="preview"><video id="cam2" playsinline muted autoplay></video></div>
-    <div class="row">
-      <button id="cap" type="button" class="primary">Capture</button>
-      <label class="btn">Upload<input id="file" type="file" accept="image/*" multiple hidden></label>
-      <span id="pendCount">0/5 photos</span>
-    </div>
-    <div class="row">
-      <button id="undo" type="button">Undo last</button>
-      <button id="saveP" type="button" class="primary" disabled>Save person (3-5 photos)</button>
-    </div>
-    <h3>Enrolled</h3>
-    <ul id="people"></ul>
-    <h3>Privacy</h3>
-    <button id="erase" type="button" class="danger">Erase all data</button>
-  </section>
-
   <!-- ROASTS -->
   <section id="roasts" class="panel scroll">
     <h2>Roasts</h2>
@@ -70,12 +45,13 @@
       <button id="resetR" type="button">Reset to default</button>
       <button id="testR" type="button">Speak one</button>
     </div>
+    <h3>Reset</h3>
+    <button id="erase" type="button" class="danger">Reset roast lines and settings</button>
   </section>
 </main>
 
 <nav>
   <button data-tab="scan" class="on">Scan</button>
-  <button data-tab="enroll">Enroll</button>
   <button data-tab="roasts">Roasts</button>
 </nav>
 
@@ -83,7 +59,7 @@
 
 <div id="gate">
   <h1>Face Roaster</h1>
-  <p id="firstRun" class="note">Only enroll people who agreed to it.</p>
+  <p id="firstRun" class="note">Only scan people who agreed to it.</p>
   <p class="note">Everything stays on this device. Nothing is uploaded.</p>
   <button id="start" type="button" class="primary big">Start</button>
   <p id="gateMsg" class="note"></p>
