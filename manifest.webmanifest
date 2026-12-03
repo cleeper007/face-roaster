@@ -1,6 +1,6 @@
 {
-  "name": "Face Roaster",
-  "short_name": "Face Roaster",
+  "name": "Carson's Personal Palantir",
+  "short_name": "Palantir",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -1,4 +1,4 @@
-# Face Roaster
+# Carson's Personal Palantir
 
 Tap Start, get a full-screen camera with Flip and Scan buttons. Tap Scan: it says "Scanning.", looks for a known face, then says "Target identified.", the name, and a line. Unknown faces get "Target unknown."
 Plain HTML/CSS/JS, no build step. Face detection and recognition run on-device with [face-api.js](https://github.com/vladmandic/face-api); model weights are bundled in `models/`.
