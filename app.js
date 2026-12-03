@@ -219,7 +219,7 @@ async function findTarget() {
   return { person: null, sawFace };
 }
 
-$('#scan').onclick = async () => {
+async function scanOnce() {
   if (scanning || flipping || cam.readyState < 2) return;
   scanning = true;
   $('#scan').disabled = true;
@@ -245,4 +245,84 @@ $('#scan').onclick = async () => {
   scanning = false;
   $('#scan').disabled = false;
   $('#scan').classList.remove('busy');
+}
+
+// ---- surveillance: always on, announces each person as they come into view ----
+const REPEAT_MS = 10000;    // same person is not announced again for this long
+const UNKNOWN_AFTER = 2500; // unidentified face must stay in view this long before "Target unknown."
+let mode = 'scan', watching = false, wakeLock = null;
+
+const announce = p => {
+  const line = pickLine(p);
+  return speak('Target identified.', p.name, ...(line ? [line] : []));
+};
+
+async function watch() {
+  const streak = new Map(), spoke = new Map();
+  let talking = false, unknownSince = 0, lastScanSay = 0, lastUnknownSay = 0;
+  const say = (...parts) => { talking = true; speak(...parts).finally(() => (talking = false)); };
+  while (watching) {
+    if (flipping || cam.readyState < 2) { await new Promise(r => setTimeout(r, 150)); continue; }
+    let results;
+    try {
+      const found = await faceapi.detectAllFaces(cam, tiny).withFaceLandmarks().withFaceDescriptors();
+      results = found.map(f => ({ box: f.detection.box, m: match(f.descriptor) }));
+    } catch (e) { console.error(e); await new Promise(r => setTimeout(r, 300)); continue; }
+    if (!watching) break;
+    draw(results);
+    const now = Date.now();
+    const seen = new Map();
+    for (const { m } of results) if (m.person && (!seen.has(m.person.id) || m.dist < seen.get(m.person.id).dist)) seen.set(m.person.id, m);
+    for (const id of [...streak.keys()]) if (!seen.has(id)) streak.set(id, 0);
+    for (const id of seen.keys()) streak.set(id, (streak.get(id) || 0) + 1);
+
+    const unknown = results.some(r => !r.m.person);
+    if (!unknown) unknownSince = 0; else if (!unknownSince) unknownSince = now;
+
+    if (talking) continue;
+    const next = [...seen.values()].find(m => streak.get(m.person.id) >= 2 && now - (spoke.get(m.person.id) || 0) > REPEAT_MS);
+    if (next) {
+      spoke.set(next.person.id, now);
+      talking = true;
+      announce(next.person).finally(() => (talking = false));
+    } else if (unknown && !seen.size && now - unknownSince > UNKNOWN_AFTER && now - lastUnknownSay > REPEAT_MS) {
+      lastUnknownSay = now;
+      say('Target unknown.');
+    } else if (unknown && !seen.size && now - lastScanSay > REPEAT_MS && now - unknownSince < UNKNOWN_AFTER) {
+      lastScanSay = now;
+      say('Scanning.');
+    }
+  }
+  clearBoxes();
+}
+
+async function setWatching(on) {
+  if (on === watching) return;
+  watching = on;
+  $('#scan').textContent = on ? 'Stop' : 'Watch';
+  $('#scan').classList.toggle('live', on);
+  $('#caption').textContent = on ? '' : '';
+  try {
+    if (on) { wakeLock = await navigator.wakeLock?.request('screen'); }
+    else { await wakeLock?.release(); wakeLock = null; }
+  } catch {}
+  if (on) watch();
+}
+
+document.addEventListener('visibilitychange', async () => {
+  if (watching && document.visibilityState === 'visible') { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {} }
+});
+
+$('#mode').onclick = async () => {
+  if (scanning || flipping) return;
+  mode = mode === 'scan' ? 'watch' : 'scan';
+  await setWatching(false);
+  $('#mode').textContent = mode === 'scan' ? 'Scan mode' : 'Surveillance';
+  $('#scan').textContent = mode === 'scan' ? 'Scan' : 'Watch';
+  clearBoxes();
+};
+
+$('#scan').onclick = () => {
+  if (mode === 'watch') setWatching(!watching);
+  else scanOnce();
 };

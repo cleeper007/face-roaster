@@ -9,7 +9,7 @@ video.mirror{transform:scaleX(-1)}
 #caption{position:fixed;left:12px;right:12px;top:calc(14px + env(safe-area-inset-top));text-align:center;font-weight:700;font-size:20px;text-shadow:0 1px 8px #000;pointer-events:none}
 
 button{font:inherit;color:var(--fg);border:0;cursor:pointer}
-#flip{position:fixed;right:16px;top:calc(56px + env(safe-area-inset-top));min-width:64px;height:44px;padding:0 16px;border-radius:22px;background:rgba(0,0,0,.55);backdrop-filter:blur(8px)}
+#flip,#mode{position:fixed;top:calc(56px + env(safe-area-inset-top));min-width:64px;height:44px;padding:0 16px;border-radius:22px;background:rgba(0,0,0,.55);backdrop-filter:blur(8px)}
 #scan{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(28px + env(safe-area-inset-bottom));width:88px;height:88px;border-radius:50%;background:var(--acc);font-weight:700;font-size:18px;box-shadow:0 0 0 4px rgba(255,255,255,.85)}
 #scan:disabled{opacity:.5}
 #scan.busy{animation:pulse 1s infinite}
@@ -22,3 +22,6 @@ button{font:inherit;color:var(--fg);border:0;cursor:pointer}
 #gate h1{color:#3ddc84;font-family:ui-monospace,Menlo,monospace;letter-spacing:.05em}
 button.big{background:var(--acc);font-weight:600;font-size:20px;padding:14px 40px;border-radius:12px;min-height:44px}
 button.big:disabled{opacity:.4}
+#flip{right:16px}
+#mode{left:16px}
+#scan.live{background:#e5484d;animation:pulse 1.4s infinite}
