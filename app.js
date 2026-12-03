@@ -127,8 +127,29 @@ function match(desc) {
   return bd <= cfg.threshold ? { person: best, dist: bd } : { person: null, dist: bd };
 }
 
+// Detecting boxes is cheap; landmarks + descriptor are the slow part.
+// So: boxes every frame, full recognition only every REC_EVERY ms, identity carried over by box overlap.
+const REC_EVERY = 600;
+let tracks = [], lastRec = 0;
+const overlap = (a, b) => {
+  const w = Math.min(a.right, b.right) - Math.max(a.x, b.x), h = Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y);
+  const i = Math.max(0, w) * Math.max(0, h);
+  return i / (a.width * a.height + b.width * b.height - i);
+};
+
 async function scanFrame() {
-  const found = await faceapi.detectAllFaces(cam, tiny(320)).withFaceLandmarks().withFaceDescriptors();
+  const now0 = Date.now();
+  if (now0 - lastRec > REC_EVERY) {
+    lastRec = now0;
+    const found = await faceapi.detectAllFaces(cam, tiny(320)).withFaceLandmarks().withFaceDescriptors();
+    tracks = found.map(f => ({ box: f.detection.box, m: match(f.descriptor) }));
+  } else {
+    const dets = await faceapi.detectAllFaces(cam, tiny(320));
+    tracks = dets.map(d => {
+      const prev = tracks.filter(t => t.m).sort((p, q) => overlap(q.box, d.box) - overlap(p.box, d.box))[0];
+      return { box: d.box, m: prev && overlap(prev.box, d.box) > 0.3 ? prev.m : null };
+    });
+  }
   const w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1;
   if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -139,21 +160,24 @@ async function scanFrame() {
   const ox = (w - cam.videoWidth * s) / 2, oy = (h - cam.videoHeight * s) / 2;
   const seen = new Map();
 
-  for (const f of found) {
-    const b = f.detection.box;
+  for (const t of tracks) {
+    const b = t.box, m = t.m;
     let x = b.x * s + ox; const y = b.y * s + oy, bw = b.width * s, bh = b.height * s;
     if (cfg.facing === 'user') x = w - x - bw;
-    const m = match(f.descriptor);
-    const key = m.person ? m.person.id : 'unknown';
-    if (!seen.has(key) || m.dist < seen.get(key).dist) seen.set(key, m);
-    const label = m.person ? `${m.person.name} ${m.dist.toFixed(2)}` : `? ${m.dist.toFixed(2)}`;
-    const color = !m.person ? '#9a9aa8' : m.person.kind === 'me' ? '#ffd23f' : '#3ddc84';
+    let label = '...', color = '#9a9aa8';
+    if (m) {
+      const key = m.person ? m.person.id : 'unknown';
+      if (!seen.has(key) || m.dist < seen.get(key).dist) seen.set(key, m);
+      label = m.person ? `${m.person.name} ${m.dist.toFixed(2)}` : `? ${m.dist.toFixed(2)}`;
+      color = !m.person ? '#9a9aa8' : m.person.kind === 'me' ? '#ffd23f' : '#3ddc84';
+    }
     ctx.lineWidth = 3; ctx.strokeStyle = color; ctx.strokeRect(x, y, bw, bh);
     ctx.font = '600 16px -apple-system,sans-serif';
     const tw = ctx.measureText(label).width + 12;
     ctx.fillStyle = color; ctx.fillRect(x - 1.5, y - 24, tw, 24);
     ctx.fillStyle = '#000'; ctx.fillText(label, x + 4, y - 7);
   }
+  const found = tracks;
 
   // streak = consecutive frames seen; need 2 so one bad frame never triggers a roast
   for (const k of Object.keys(S.streak)) if (!seen.has(k)) S.streak[k] = 0;
