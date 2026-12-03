@@ -10,18 +10,7 @@
     "Ladies and gentlemen, {name} has arrived."
   ],
   "friend": [
-    "{name} detected. Please stay calm, nobody asked for your opinion yet.",
-    "Oh look, it's {name}, arriving fashionably late to everything again.",
-    "{name}, your group chat replies take longer than this app's loading screen.",
-    "Ah, {name}. Confidently wrong since forever.",
-    "{name} says they'll be ready in five minutes. That was an hour ago.",
-    "Breaking news: {name} walked into the room and immediately forgot why.",
-    "{name}, you have the sense of direction of a runaway shopping cart.",
-    "I scanned {name} for talent and found an elite ability to snack.",
-    "{name} is the reason no group project ever finishes on time.",
-    "{name} promised to go to bed early. This is a lie told nightly.",
-    "Welcome, {name}. Your phone is at one percent again, isn't it?",
-    "{name} has entered the chat, and the chat has not recovered."
+    "Drone strike inbound."
   ],
   "unknown": [
     "Unknown human detected. Please introduce yourself and bring snacks.",
