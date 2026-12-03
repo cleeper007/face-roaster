@@ -1,0 +1,19 @@
+# Privacy: never commit photos or face descriptors
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.webp
+*.gif
+descriptors*
+*.descriptor*
+faces/
+photos/
+enrolled/
+test/
+.claude/
+.DS_Store
+
+# ...except the app's own icons
+!icons/
+!icons/*.png

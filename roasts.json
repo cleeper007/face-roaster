@@ -1,0 +1,34 @@
+{
+  "me": [
+    "{name}, you are awesome.",
+    "Welcome back, {name}. The room just got better.",
+    "{name} is officially the coolest person in the building.",
+    "Hello {name}. The world is lucky to have you.",
+    "{name}, you are a legend, and the data confirms it.",
+    "All systems online. {name} is here, so everything is going to be great.",
+    "{name}: smart, kind, and a great friend. Scan complete.",
+    "Ladies and gentlemen, {name} has arrived."
+  ],
+  "friend": [
+    "{name} detected. Please stay calm, nobody asked for your opinion yet.",
+    "Oh look, it's {name}, arriving fashionably late to everything again.",
+    "{name}, your group chat replies take longer than this app's loading screen.",
+    "Ah, {name}. Confidently wrong since forever.",
+    "{name} says they'll be ready in five minutes. That was an hour ago.",
+    "Breaking news: {name} walked into the room and immediately forgot why.",
+    "{name}, you have the sense of direction of a runaway shopping cart.",
+    "I scanned {name} for talent and found an elite ability to snack.",
+    "{name} is the reason no group project ever finishes on time.",
+    "{name} promised to go to bed early. This is a lie told nightly.",
+    "Welcome, {name}. Your phone is at one percent again, isn't it?",
+    "{name} has entered the chat, and the chat has not recovered."
+  ],
+  "unknown": [
+    "Unknown human detected. Please introduce yourself and bring snacks.",
+    "I don't know you, but I already have a few questions.",
+    "New face, who dis? Welcome anyway.",
+    "Who is this mysterious person? Enroll them, or they stay a mystery.",
+    "No match found. Whoever you are, you are not on my list.",
+    "Stranger detected. Please present your credentials, or at least a good joke."
+  ]
+}

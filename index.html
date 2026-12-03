@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f0f14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Face Roaster">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<title>Face Roaster</title>
+</head>
+<body data-tab="scan">
+
+<main>
+  <!-- SCAN -->
+  <section id="scan" class="panel">
+    <video id="cam" playsinline muted autoplay></video>
+    <canvas id="overlay"></canvas>
+    <div id="caption"></div>
+    <div class="hud">
+      <div id="status">Tap Start</div>
+      <label>Match threshold <output id="thOut">0.50</output> <small>(lower = stricter)</small>
+        <input id="th" type="range" min="0.3" max="0.8" step="0.01">
+      </label>
+      <div class="row">
+        <label class="chk"><input type="checkbox" id="strangers"> Roast strangers</label>
+        <button id="flip" type="button">Flip camera</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ENROLL -->
+  <section id="enroll" class="panel scroll">
+    <h2>Enroll</h2>
+    <p class="note">Only enroll people who agreed to it. Photos are never saved, only a numeric face fingerprint, and it stays on this device.</p>
+    <input id="name" placeholder="Name" autocomplete="off" maxlength="40">
+    <div class="row kind">
+      <label><input type="radio" name="kind" value="friend" checked> Friend</label>
+      <label><input type="radio" name="kind" value="me"> Me</label>
+    </div>
+    <div class="preview"><video id="cam2" playsinline muted autoplay></video></div>
+    <div class="row">
+      <button id="cap" type="button" class="primary">Capture</button>
+      <label class="btn">Upload<input id="file" type="file" accept="image/*" multiple hidden></label>
+      <span id="pendCount">0/5 photos</span>
+    </div>
+    <div class="row">
+      <button id="undo" type="button">Undo last</button>
+      <button id="saveP" type="button" class="primary" disabled>Save person (3-5 photos)</button>
+    </div>
+    <h3>Enrolled</h3>
+    <ul id="people"></ul>
+    <h3>Privacy</h3>
+    <button id="erase" type="button" class="danger">Erase all data</button>
+  </section>
+
+  <!-- ROASTS -->
+  <section id="roasts" class="panel scroll">
+    <h2>Roasts</h2>
+    <p class="note">One line per row. Use <code>{name}</code> for the person's name.</p>
+    <select id="who"></select>
+    <textarea id="lines" rows="12"></textarea>
+    <div class="row">
+      <button id="saveR" type="button" class="primary">Save</button>
+      <button id="resetR" type="button">Reset to default</button>
+      <button id="testR" type="button">Speak one</button>
+    </div>
+  </section>
+</main>
+
+<nav>
+  <button data-tab="scan" class="on">Scan</button>
+  <button data-tab="enroll">Enroll</button>
+  <button data-tab="roasts">Roasts</button>
+</nav>
+
+<div id="toast" role="status"></div>
+
+<div id="gate">
+  <h1>Face Roaster</h1>
+  <p id="firstRun" class="note">Only enroll people who agreed to it.</p>
+  <p class="note">Everything stays on this device. Nothing is uploaded.</p>
+  <button id="start" type="button" class="primary big">Start</button>
+  <p id="gateMsg" class="note"></p>
+</div>
+
+<script src="vendor/face-api.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
