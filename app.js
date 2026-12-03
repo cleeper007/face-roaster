@@ -221,6 +221,7 @@ function speak(text) {
 
 // Known people get "Target identified. <name>." first, then their roast line.
 function say(p) {
+  if (!p) return speak('Target unknown.');
   const text = pickLine(p);
   if (!text) return;
   speak(p ? `Target identified. ${p.name}. ${text}` : text);
