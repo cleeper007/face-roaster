@@ -17,5 +17,8 @@ button{font:inherit;color:var(--fg);border:0;cursor:pointer}
 
 #gate{position:fixed;inset:0;z-index:10;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:24px;text-align:center}
 #gate.hide{display:none}
+#gate>*:not(#rain){position:relative;z-index:1;text-shadow:0 0 8px #000}
+#rain{position:absolute;inset:0;width:100%;height:100%;opacity:.55}
+#gate h1{color:#3ddc84;font-family:ui-monospace,Menlo,monospace;letter-spacing:.05em}
 button.big{background:var(--acc);font-weight:600;font-size:20px;padding:14px 40px;border-radius:12px;min-height:44px}
 button.big:disabled{opacity:.4}

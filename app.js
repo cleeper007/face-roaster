@@ -70,6 +70,33 @@ function pickLine(p) {
   return line.replaceAll('{name}', p.name);
 }
 
+// ---- fake hacking screen behind the Start button ----
+(function rain() {
+  const c = $('#rain'), g = c.getContext('2d'), gate = $('#gate');
+  const chars = '01ABCDEF{}[]<>/\\=+*#$%&;:';
+  const size = 16;
+  let cols = [];
+  const fit = () => {
+    c.width = c.clientWidth; c.height = c.clientHeight;
+    cols = Array.from({ length: Math.ceil(c.width / size) }, (_, i) => cols[i] ?? Math.random() * -40);
+  };
+  fit();
+  addEventListener('resize', fit);
+  const tick = () => {
+    if (gate.classList.contains('hide')) return;
+    g.fillStyle = 'rgba(0,0,0,.12)';
+    g.fillRect(0, 0, c.width, c.height);
+    g.font = size + 'px ui-monospace,Menlo,monospace';
+    cols.forEach((y, i) => {
+      g.fillStyle = Math.random() < .05 ? '#c8ffd9' : '#1fa356';
+      g.fillText(chars[Math.floor(Math.random() * chars.length)], i * size, y * size);
+      cols[i] = y * size > c.height && Math.random() > .975 ? 0 : y + 1;
+    });
+    setTimeout(() => requestAnimationFrame(tick), 45);
+  };
+  tick();
+})();
+
 // ---- camera ----
 async function startCamera() {
   stream?.getTracks().forEach(t => t.stop());
