@@ -1,13 +1,6 @@
 {
   "me": [
-    "{name}, you are awesome.",
-    "Welcome back, {name}. The room just got better.",
-    "{name} is officially the coolest person in the building.",
-    "Hello {name}. The world is lucky to have you.",
-    "{name}, you are a legend, and the data confirms it.",
-    "All systems online. {name} is here, so everything is going to be great.",
-    "{name}: smart, kind, and a great friend. Scan complete.",
-    "Ladies and gentlemen, {name} has arrived."
+    "{name}, you are awesome."
   ],
   "friend": [
     "Drone strike inbound."
