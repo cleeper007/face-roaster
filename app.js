@@ -45,6 +45,8 @@ async function refreshPeople() {
 
 // iOS only allows speech after a tap, so Start fires a silent utterance.
 function unlockSpeech() {
+  player.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+  player.play().catch(() => {});
   if (!('speechSynthesis' in window)) return;
   const u = new SpeechSynthesisUtterance(' ');
   u.volume = 0;
@@ -212,19 +214,45 @@ function pickLine(p) {
   return line.replaceAll('{name}', p ? p.name : 'stranger');
 }
 
-const speaking = () => 'speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending);
+// ---- voice ----
+// Fixed phrases and enrolled names can be pre-recorded mp3s in /voice (see make-voice.sh).
+// If every part of a sentence has a clip, play the clips; otherwise use the phone's built-in voice.
+const player = new Audio();
+const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const FIXED = { 'Scanning.': 'scanning', 'Target identified.': 'target-identified',
+                'Drone strike inbound.': 'drone-strike-inbound', 'Target unknown.': 'target-unknown' };
+const clipUrl = t => `voice/${FIXED[t] ?? 'name-' + slug(t)}.mp3`;
+const clipOk = {};
+const hasClip = url => (clipOk[url] ??= fetch(url).then(r => r.ok, () => false));
 
-function speak(text) {
-  $('#caption').textContent = text;
-  if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+function playClips(urls) {
+  S.talking = true;
+  let i = 0;
+  const next = () => {
+    if (i >= urls.length) { S.talking = false; return; }
+    player.src = urls[i++];
+    player.play().catch(next);
+  };
+  player.onended = next;
+  next();
 }
 
-// Known people get "Target identified. <name>." first, then their roast line.
+const speaking = () => S.talking || ('speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending));
+
+async function speak(...parts) {
+  $('#caption').textContent = parts.join(' ');
+  S.talking = true; // block overlapping speech while we check for clips
+  const urls = parts.map(clipUrl);
+  if ((await Promise.all(urls.map(hasClip))).every(Boolean)) return playClips(urls);
+  S.talking = false;
+  if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(parts.map(t => /[.!?]$/.test(t) ? t : t + '.').join(' ')));
+}
+
+// Known people: "Target identified." <name> <their line>. Unknown: "Target unknown."
 function say(p) {
   if (!p) return speak('Target unknown.');
   const text = pickLine(p);
-  if (!text) return;
-  speak(p ? `Target identified. ${p.name}. ${text}` : text);
+  if (text) speak('Target identified.', p.name, text);
 }
 
 $('#th').oninput = e => {

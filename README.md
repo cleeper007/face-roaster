@@ -36,3 +36,13 @@ Open http://localhost:8123 (camera needs HTTPS or localhost).
 ## Updating
 
 Bump `VERSION` in `sw.js` after changing app files, or installed copies keep the cached version.
+
+## Robot voice (optional)
+
+`make-voice.sh` makes ElevenLabs clips for the fixed phrases and each name into `voice/`. Run it yourself:
+
+```bash
+VOICE_ID=<an ElevenLabs voice id> ./make-voice.sh Abe Josh Tony Aiden Carson
+```
+
+It needs `ELEVENLABS_API_KEY` in your environment (never commit it). Commit `voice/` and push. Any sentence without a full set of clips falls back to the phone's built-in voice.
