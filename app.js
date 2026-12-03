@@ -179,6 +179,13 @@ async function scanFrame() {
   }
   const found = tracks;
 
+  // a face is on screen but not identified yet: say "Scanning."
+  const nowS = Date.now();
+  if (tracks.some(t => !t.m) && nowS - (S.scanAt || 0) > COOLDOWN && !speaking()) {
+    S.scanAt = nowS;
+    speak('Scanning.');
+  }
+
   // streak = consecutive frames seen; need 2 so one bad frame never triggers a roast
   for (const k of Object.keys(S.streak)) if (!seen.has(k)) S.streak[k] = 0;
   const now = Date.now();
@@ -207,11 +214,16 @@ function pickLine(p) {
 
 const speaking = () => 'speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending);
 
+function speak(text) {
+  $('#caption').textContent = text;
+  if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+}
+
+// Known people get "Target identified. <name>." first, then their roast line.
 function say(p) {
   const text = pickLine(p);
   if (!text) return;
-  $('#caption').textContent = text;
-  if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  speak(p ? `Target identified. ${p.name}. ${text}` : text);
 }
 
 $('#th').oninput = e => {
