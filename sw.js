@@ -1,6 +1,6 @@
 // Bump VERSION when you change app files so installed copies refresh.
-const VERSION = 'fr-v21';
-const HEAVY = /\/(models|vendor)\//;   // never change: cache first, no revalidation
+const VERSION = 'fr-v22';
+const HEAVY = /\/(models|vendor|voice|icons)\//;   // rarely change: cache first
 const MODELS = ['tiny_face_detector_model', 'face_landmark_68_model', 'face_recognition_model']
   .flatMap(m => [`models/${m}-weights_manifest.json`, `models/${m}.bin`]);
 const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'roasts.json', 'presets.json', 'manifest.webmanifest',
@@ -22,8 +22,14 @@ self.addEventListener('fetch', e => {
   e.respondWith(caches.open(VERSION).then(async cache => {
     const hit = await cache.match(e.request, { ignoreSearch: true });
     if (hit && HEAVY.test(url.pathname)) return hit;
-    const net = fetch(e.request).then(r => { if (r.ok) cache.put(e.request, r.clone()); return r; });
-    if (hit) { net.catch(() => {}); return hit; }   // stale-while-revalidate
-    return net;
+    // app files: network first so a reload always gets the newest version; cache only when offline
+    try {
+      const r = await fetch(e.request);
+      if (r.ok) cache.put(e.request, r.clone());
+      return r;
+    } catch (err) {
+      if (hit) return hit;
+      throw err;
+    }
   }));
 });
