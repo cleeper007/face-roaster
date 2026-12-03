@@ -1,9 +1,9 @@
 // Bump VERSION when you change app files so installed copies refresh.
-const VERSION = 'fr-v13';
+const VERSION = 'fr-v14';
 const HEAVY = /\/(models|vendor)\//;   // never change: cache first, no revalidation
 const MODELS = ['tiny_face_detector_model', 'face_landmark_68_model', 'face_recognition_model']
   .flatMap(m => [`models/${m}-weights_manifest.json`, `models/${m}.bin`]);
-const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'roasts.json', 'presets.json', 'manifest.webmanifest',
+const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'roasts.json', 'presets.json', 'manifest.webmanifest',
   'vendor/face-api.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', ...MODELS];
 
 self.addEventListener('install', e => {

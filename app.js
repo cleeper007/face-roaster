@@ -1,223 +1,25 @@
-import * as db from './db.js';
-
 const $ = s => document.querySelector(s);
-const COOLDOWN = 8000;   // ms before the same person is roasted again
-const MAX_PHOTOS = 5;
-const MIN_PHOTOS = 3;
-
-// ---- settings (non-face data, localStorage) ----
-const DEF = { threshold: 0.5, strangers: true, facing: 'environment' };
-let cfg;
-try { cfg = { ...DEF, ...JSON.parse(localStorage.getItem('fr-settings')) }; } catch { cfg = { ...DEF }; }
-const saveCfg = () => localStorage.setItem('fr-settings', JSON.stringify(cfg));
-
-// ---- state ----
-const S = { people: [], custom: {}, defaults: {}, pending: [], tab: 'scan', stream: null,
-            ready: false, streak: {}, spoke: {}, lastLine: {} };
+const THRESHOLD = 0.5;      // max face distance that counts as a match
+const SCAN_MS = 6000;       // give up looking after this long
 const cam = $('#cam'), cv = $('#overlay'), ctx = cv.getContext('2d');
-const tiny = size => new faceapi.TinyFaceDetectorOptions({ inputSize: size, scoreThreshold: 0.5 });
+const tiny = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
 
-function toast(msg) {
-  const t = $('#toast');
-  t.textContent = msg;
-  t.classList.add('show');
-  clearTimeout(toast.id);
-  toast.id = setTimeout(() => t.classList.remove('show'), 2500);
-}
-const status = msg => ($('#status').textContent = msg);
-
-// ---- startup ----
-async function init() {
-  S.defaults = await (await fetch('roasts.json')).json();
-  S.custom = (await db.kvGet('roasts')) || {};
-  await loadPresets();
-  $('#th').value = cfg.threshold; $('#thOut').textContent = cfg.threshold.toFixed(2);
-  $('#strangers').checked = cfg.strangers;
-  if (localStorage.getItem('fr-ack')) $('#firstRun').hidden = true;
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-}
+let facing = 'environment', stream = null, people = [], lines = {}, scanning = false;
+const lastLine = {};
 
 // People are built in: presets.json holds face descriptors (numbers, no photos).
 // Make it with tools/make-presets.html from photos in faces/<name>/.
-async function loadPresets() {
-  S.people = await (await fetch('presets.json')).json();
-  renderWho();
-}
-
-// iOS only allows speech after a tap, so Start fires a silent utterance.
-function unlockSpeech() {
-  player.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
-  player.play().catch(() => {});
-  if (!('speechSynthesis' in window)) return;
-  const u = new SpeechSynthesisUtterance(' ');
-  u.volume = 0;
-  speechSynthesis.speak(u);
-}
-
-async function loadModels() {
-  await Promise.all([
-    faceapi.nets.tinyFaceDetector.loadFromUri('models'),
-    faceapi.nets.faceLandmark68Net.loadFromUri('models'),
-    faceapi.nets.faceRecognitionNet.loadFromUri('models'),
+async function init() {
+  [people, lines] = await Promise.all([
+    fetch('presets.json').then(r => r.json()),
+    fetch('roasts.json').then(r => r.json()),
   ]);
-  S.ready = true;
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-
-async function startCamera() {
-  S.stream?.getTracks().forEach(t => t.stop());
-  try {
-    S.stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: cfg.facing }, width: { ideal: 1280 }, height: { ideal: 720 } },
-      audio: false,
-    });
-    for (const v of [cam]) {
-      v.srcObject = S.stream;
-      v.classList.toggle('mirror', cfg.facing === 'user');
-      v.play().catch(() => {});
-    }
-    status('Camera on. Point it at someone.');
-  } catch (e) {
-    status('Camera unavailable (' + e.name + ').');
-  }
-}
-
-$('#start').onclick = async () => {
-  unlockSpeech();
-  localStorage.setItem('fr-ack', '1');
-  $('#start').disabled = true;
-  $('#gateMsg').textContent = 'Loading face models...';
-  try {
-    await loadModels();
-  } catch (e) {
-    $('#gateMsg').textContent = 'Model load failed: ' + e.message;
-    $('#start').disabled = false;
-    return;
-  }
-  await startCamera();
-  $('#gate').classList.add('hide');
-  requestAnimationFrame(loop);
-};
-
-$('#flip').onclick = async () => {
-  cfg.facing = cfg.facing === 'user' ? 'environment' : 'user';
-  saveCfg();
-  await startCamera();
-};
-
-// ---- tabs ----
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
-  S.tab = b.dataset.tab;
-  document.body.dataset.tab = S.tab;
-  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
-  if (S.tab === 'roasts') renderLines();
-});
-
-// ---- scan loop ----
-let busy = false;
-function loop() {
-  requestAnimationFrame(loop);
-  if (busy || S.tab !== 'scan' || document.hidden || cam.readyState < 2) return;
-  busy = true;
-  scanFrame().catch(console.error).finally(() => (busy = false));
-}
-
-function match(desc) {
-  let best = null, bd = Infinity;
-  for (const p of S.people) for (const d of p.descriptors) {
-    const x = faceapi.euclideanDistance(desc, d);
-    if (x < bd) { bd = x; best = p; }
-  }
-  return bd <= cfg.threshold ? { person: best, dist: bd } : { person: null, dist: bd };
-}
-
-// Detecting boxes is cheap; landmarks + descriptor are the slow part.
-// So: boxes every frame, full recognition only every REC_EVERY ms, identity carried over by box overlap.
-const REC_EVERY = 600;
-let tracks = [], lastRec = 0;
-const overlap = (a, b) => {
-  const w = Math.min(a.right, b.right) - Math.max(a.x, b.x), h = Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y);
-  const i = Math.max(0, w) * Math.max(0, h);
-  return i / (a.width * a.height + b.width * b.height - i);
-};
-
-async function scanFrame() {
-  const now0 = Date.now();
-  if (now0 - lastRec > REC_EVERY) {
-    lastRec = now0;
-    const found = await faceapi.detectAllFaces(cam, tiny(320)).withFaceLandmarks().withFaceDescriptors();
-    tracks = found.map(f => ({ box: f.detection.box, m: match(f.descriptor) }));
-  } else {
-    const dets = await faceapi.detectAllFaces(cam, tiny(320));
-    tracks = dets.map(d => {
-      const prev = tracks.filter(t => t.m).sort((p, q) => overlap(q.box, d.box) - overlap(p.box, d.box))[0];
-      return { box: d.box, m: prev && overlap(prev.box, d.box) > 0.3 ? prev.m : null };
-    });
-  }
-  const w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1;
-  if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, w, h);
-
-  // map video pixels to screen pixels (object-fit: cover, optional mirror)
-  const s = Math.max(w / cam.videoWidth, h / cam.videoHeight);
-  const ox = (w - cam.videoWidth * s) / 2, oy = (h - cam.videoHeight * s) / 2;
-  const seen = new Map();
-
-  for (const t of tracks) {
-    const b = t.box, m = t.m;
-    let x = b.x * s + ox; const y = b.y * s + oy, bw = b.width * s, bh = b.height * s;
-    if (cfg.facing === 'user') x = w - x - bw;
-    let label = '...', color = '#9a9aa8';
-    if (m) {
-      const key = m.person ? m.person.id : 'unknown';
-      if (!seen.has(key) || m.dist < seen.get(key).dist) seen.set(key, m);
-      label = m.person ? `${m.person.name} ${m.dist.toFixed(2)}` : `? ${m.dist.toFixed(2)}`;
-      color = !m.person ? '#9a9aa8' : m.person.kind === 'me' ? '#ffd23f' : '#3ddc84';
-    }
-    ctx.lineWidth = 3; ctx.strokeStyle = color; ctx.strokeRect(x, y, bw, bh);
-    ctx.font = '600 16px -apple-system,sans-serif';
-    const tw = ctx.measureText(label).width + 12;
-    ctx.fillStyle = color; ctx.fillRect(x - 1.5, y - 24, tw, 24);
-    ctx.fillStyle = '#000'; ctx.fillText(label, x + 4, y - 7);
-  }
-  const found = tracks;
-
-  // a face is on screen but not identified yet: say "Scanning."
-  const nowS = Date.now();
-  if (tracks.some(t => !t.m) && nowS - (S.scanAt || 0) > COOLDOWN && !speaking()) {
-    S.scanAt = nowS;
-    speak('Scanning.');
-  }
-
-  // streak = consecutive frames seen; need 2 so one bad frame never triggers a roast
-  for (const k of Object.keys(S.streak)) if (!seen.has(k)) S.streak[k] = 0;
-  const now = Date.now();
-  for (const [key, m] of seen) {
-    S.streak[key] = (S.streak[key] || 0) + 1;
-    if (key === 'unknown' && !cfg.strangers) continue;
-    if (S.streak[key] < 2 || now - (S.spoke[key] || 0) < COOLDOWN) continue;
-    if (speaking()) continue;
-    S.spoke[key] = now;
-    say(m.person);
-  }
-  status(found.length ? `${found.length} face${found.length > 1 ? 's' : ''}` : 'No faces');
-}
-
-// ---- roasting ----
-const linesFor = p => S.custom[p ? p.id : 'unknown'] ?? S.defaults[p ? p.kind : 'unknown'];
-
-function pickLine(p) {
-  const key = p ? p.id : 'unknown', pool = linesFor(p) || [];
-  if (!pool.length) return null;
-  let line;
-  do line = pool[Math.floor(Math.random() * pool.length)]; while (pool.length > 1 && line === S.lastLine[key]);
-  S.lastLine[key] = line;
-  return line.replaceAll('{name}', p ? p.name : 'stranger');
-}
+const ready = init();
 
 // ---- voice ----
-// Fixed phrases and preset names can be pre-recorded mp3s in /voice (see make-voice.sh).
-// If every part of a sentence has a clip, play the clips; otherwise use the phone's built-in voice.
+// Fixed phrases and names are pre-recorded mp3s in /voice; anything without a clip uses the phone's voice.
 const player = new Audio();
 const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const FIXED = { 'Scanning.': 'scanning', 'Target identified.': 'target-identified',
@@ -226,77 +28,161 @@ const clipUrl = t => `voice/${FIXED[t] ?? 'name-' + slug(t)}.mp3`;
 const clipOk = {};
 const hasClip = url => (clipOk[url] ??= fetch(url).then(r => r.ok, () => false));
 
-function playClips(urls) {
-  S.talking = true;
-  let i = 0;
-  const next = () => {
-    if (i >= urls.length) { S.talking = false; return; }
-    player.src = urls[i++];
-    player.play().catch(next);
-  };
-  player.onended = next;
-  next();
+// iOS only allows audio after a tap, so Start plays silence.
+function unlockAudio() {
+  player.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+  player.play().catch(() => {});
+  if ('speechSynthesis' in window) {
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    speechSynthesis.speak(u);
+  }
 }
 
-const speaking = () => S.talking || ('speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending));
+const playUrl = url => new Promise(res => {
+  player.onended = player.onerror = () => res();
+  player.src = url;
+  player.play().catch(() => res());
+});
 
+// Resolves when the whole sentence has been spoken.
 async function speak(...parts) {
   $('#caption').textContent = parts.join(' ');
-  S.talking = true; // block overlapping speech while we check for clips
   const urls = parts.map(clipUrl);
-  if ((await Promise.all(urls.map(hasClip))).every(Boolean)) return playClips(urls);
-  S.talking = false;
-  if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(parts.map(t => /[.!?]$/.test(t) ? t : t + '.').join(' ')));
+  if ((await Promise.all(urls.map(hasClip))).every(Boolean)) {
+    for (const u of urls) await playUrl(u);
+    return;
+  }
+  if (!('speechSynthesis' in window)) return;
+  await new Promise(res => {
+    const u = new SpeechSynthesisUtterance(parts.map(t => /[.!?]$/.test(t) ? t : t + '.').join(' '));
+    u.onend = u.onerror = () => res();
+    speechSynthesis.speak(u);
+  });
 }
 
-// Known people: "Target identified." <name> <their line>. Unknown: "Target unknown."
-function say(p) {
-  if (!p) return speak('Target unknown.');
-  const text = pickLine(p);
-  if (text) speak('Target identified.', p.name, text);
+function pickLine(p) {
+  const pool = lines[p.kind] || [];
+  if (!pool.length) return null;
+  let line;
+  do line = pool[Math.floor(Math.random() * pool.length)]; while (pool.length > 1 && line === lastLine[p.id]);
+  lastLine[p.id] = line;
+  return line.replaceAll('{name}', p.name);
 }
 
-$('#th').oninput = e => {
-  cfg.threshold = +e.target.value; $('#thOut').textContent = cfg.threshold.toFixed(2); saveCfg();
-};
-$('#strangers').onchange = e => { cfg.strangers = e.target.checked; saveCfg(); };
-
-// ---- reset ----
-$('#erase').onclick = async () => {
-  if (!confirm('Reset custom roast lines and settings? This cannot be undone.')) return;
-  await db.eraseAll();
-  localStorage.clear();
-  Object.assign(cfg, DEF);
-  S.custom = {}; S.streak = {}; S.spoke = {};
-  $('#th').value = cfg.threshold; $('#thOut').textContent = '0.50'; $('#strangers').checked = cfg.strangers;
-  renderWho();
-  toast('Reset');
-};
-
-// ---- roasts editor ----
-function renderWho() {
-  const sel = $('#who'), cur = sel.value;
-  sel.replaceChildren(...S.people.map(p => new Option(`${p.name} (${p.kind})`, p.id)), new Option('Unknown faces', 'unknown'));
-  if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
-  renderLines();
+// ---- camera ----
+async function startCamera() {
+  stream?.getTracks().forEach(t => t.stop());
+  stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } },
+    audio: false,
+  });
+  cam.srcObject = stream;
+  cam.classList.toggle('mirror', facing === 'user');
+  await cam.play().catch(() => {});
 }
-const whoPerson = () => S.people.find(p => p.id === $('#who').value) || null;
 
-function renderLines() { $('#lines').value = (linesFor(whoPerson()) || []).join('\n'); }
-$('#who').onchange = renderLines;
-
-$('#saveR').onclick = async () => {
-  const lines = $('#lines').value.split('\n').map(l => l.trim()).filter(Boolean);
-  const key = $('#who').value;
-  if (lines.length) S.custom[key] = lines; else delete S.custom[key];
-  await db.kvSet('roasts', S.custom);
-  renderLines(); toast('Saved');
+$('#start').onclick = async () => {
+  unlockAudio();
+  $('#start').disabled = true;
+  $('#gateMsg').textContent = 'Loading...';
+  try {
+    await Promise.all([
+      faceapi.nets.tinyFaceDetector.loadFromUri('models'),
+      faceapi.nets.faceLandmark68Net.loadFromUri('models'),
+      faceapi.nets.faceRecognitionNet.loadFromUri('models'),
+      ready,
+    ]);
+    await startCamera();
+  } catch (e) {
+    $('#gateMsg').textContent = (e.name === 'NotAllowedError' ? 'Camera blocked. Allow it in settings.' : 'Failed: ' + e.message);
+    $('#start').disabled = false;
+    return;
+  }
+  $('#gate').classList.add('hide');
 };
-$('#resetR').onclick = async () => {
-  delete S.custom[$('#who').value];
-  await db.kvSet('roasts', S.custom);
-  renderLines(); toast('Reset to defaults');
-};
-$('#testR').onclick = () => { unlockSpeech(); say(whoPerson()); };
 
-init();
+$('#flip').onclick = async () => {
+  facing = facing === 'user' ? 'environment' : 'user';
+  clearBoxes();
+  try { await startCamera(); } catch { $('#caption').textContent = 'Camera unavailable'; }
+};
+
+// ---- scan ----
+function match(desc) {
+  let best = null, bd = Infinity;
+  for (const p of people) for (const d of p.descriptors) {
+    const x = faceapi.euclideanDistance(desc, d);
+    if (x < bd) { bd = x; best = p; }
+  }
+  return { person: bd <= THRESHOLD ? best : null, dist: bd };
+}
+
+function clearBoxes() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+}
+
+// Draw boxes; video pixels map to screen pixels with object-fit: cover, mirrored for the front camera.
+function draw(results) {
+  const w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1;
+  if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const s = Math.max(w / cam.videoWidth, h / cam.videoHeight);
+  const ox = (w - cam.videoWidth * s) / 2, oy = (h - cam.videoHeight * s) / 2;
+  for (const { box: b, m } of results) {
+    let x = b.x * s + ox; const y = b.y * s + oy, bw = b.width * s, bh = b.height * s;
+    if (facing === 'user') x = w - x - bw;
+    const color = !m.person ? '#9a9aa8' : m.person.kind === 'me' ? '#ffd23f' : '#3ddc84';
+    ctx.lineWidth = 3; ctx.strokeStyle = color; ctx.strokeRect(x, y, bw, bh);
+    ctx.font = '600 16px -apple-system,sans-serif';
+    const label = m.person ? m.person.name : '?';
+    ctx.fillStyle = color; ctx.fillRect(x - 1.5, y - 24, ctx.measureText(label).width + 12, 24);
+    ctx.fillStyle = '#000'; ctx.fillText(label, x + 4, y - 7);
+  }
+}
+
+// Look at the camera until the same person shows up twice in a row, or time runs out.
+async function findTarget() {
+  const end = Date.now() + SCAN_MS;
+  let sawFace = false, prev = null;
+  while (Date.now() < end) {
+    const found = await faceapi.detectAllFaces(cam, tiny).withFaceLandmarks().withFaceDescriptors();
+    const results = found.map(f => ({ box: f.detection.box, m: match(f.descriptor) }));
+    draw(results);
+    if (results.length) sawFace = true;
+    const known = results.filter(r => r.m.person).sort((a, b) => a.m.dist - b.m.dist)[0];
+    if (known && known.m.person === prev) return { person: known.m.person };
+    prev = known ? known.m.person : null;
+  }
+  return { person: null, sawFace };
+}
+
+$('#scan').onclick = async () => {
+  if (scanning || cam.readyState < 2) return;
+  scanning = true;
+  $('#scan').disabled = true;
+  $('#scan').classList.add('busy');
+  $('#caption').textContent = '';
+  const talk = speak('Scanning.');
+  try {
+    const r = await findTarget();
+    await talk;
+    if (r.person) {
+      const line = pickLine(r.person);
+      await speak('Target identified.', r.person.name, ...(line ? [line] : []));
+    } else if (r.sawFace) {
+      await speak('Target unknown.');
+    } else {
+      $('#caption').textContent = 'No face found';
+    }
+  } catch (e) {
+    console.error(e);
+    $('#caption').textContent = 'Scan failed';
+  }
+  setTimeout(() => { clearBoxes(); $('#caption').textContent = ''; }, 2500);
+  scanning = false;
+  $('#scan').disabled = false;
+  $('#scan').classList.remove('busy');
+};
