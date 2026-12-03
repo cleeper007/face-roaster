@@ -14,7 +14,12 @@ async function init() {
     fetch('presets.json').then(r => r.json()),
     fetch('roasts.json').then(r => r.json()),
   ]);
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    // when a new version takes over, reload once so you never sit on a stale copy
+    const had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) location.reload(); });
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
 }
 const ready = init();
 
