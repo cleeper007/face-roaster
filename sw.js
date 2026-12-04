@@ -1,5 +1,5 @@
 // Bump VERSION when you change app files so installed copies refresh.
-const VERSION = 'fr-v22';
+const VERSION = 'fr-v23';
 const HEAVY = /\/(models|vendor|voice|icons)\//;   // rarely change: cache first
 const MODELS = ['tiny_face_detector_model', 'face_landmark_68_model', 'face_recognition_model']
   .flatMap(m => [`models/${m}-weights_manifest.json`, `models/${m}.bin`]);

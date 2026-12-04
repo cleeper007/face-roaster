@@ -2,7 +2,8 @@ const $ = s => document.querySelector(s);
 const THRESHOLD = 0.5;      // max face distance that counts as a match
 const SCAN_MS = 6000;       // give up looking after this long
 const cam = $('#cam'), cv = $('#overlay'), ctx = cv.getContext('2d');
-const tiny = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+// Bigger inputSize + lower threshold = catches smaller (farther) faces, at the cost of speed.
+const tiny = new faceapi.TinyFaceDetectorOptions({ inputSize: 608, scoreThreshold: 0.4 });
 
 let facing = 'environment', stream = null, people = [], lines = {}, scanning = false, flipping = false;
 const lastLine = {};
@@ -127,7 +128,7 @@ function pickLine(p) {
 async function startCamera() {
   stream?.getTracks().forEach(t => t.stop());
   stream = await navigator.mediaDevices.getUserMedia({
-    video: { facingMode: { ideal: facing }, width: { ideal: 960 }, height: { ideal: 720 } },
+    video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } },
     audio: false,
   });
   cam.srcObject = stream;
